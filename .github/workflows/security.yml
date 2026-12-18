@@ -1,0 +1,51 @@
+name: CI and security checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test the HTTP service
+        run: python -m unittest discover -s app -v
+      - uses: hashicorp/setup-terraform@v3
+      - name: Terraform validation (no AWS credentials)
+        run: |
+          terraform -chdir=terraform init -backend=false
+          terraform -chdir=terraform validate
+      - name: Build container
+        run: docker build -t devsecops-demo:ci app
+      - name: Scan IaC (report only, known lab limitations)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: terraform
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: '0'
+      - name: Scan the container image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: devsecops-demo:ci
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Secret scanning
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,9 +1,4 @@
-# ===================================================================
-# DevSecOps Pipeline - Demo Infrastructure
-# WARNING: This file intentionally contains security misconfigurations
-# Our pipeline (tfsec + Checkov + OPA) will catch all of them.
-# ===================================================================
-
+# Educational baseline; validate and plan only. Do not apply without an AWS review.
 terraform {
   required_version = ">= 1.0"
   required_providers {
@@ -18,51 +13,55 @@ provider "aws" {
   region = var.aws_region
 }
 
-# -------------------------------------------------------------------
-# S3 Bucket (INTENTIONALLY INSECURE - for pipeline to catch)
-# -------------------------------------------------------------------
-resource "aws_s3_bucket" "demo_bucket" {
-  bucket = "${var.project_name}-demo-bucket-${var.environment}"
-
-  # Missing tags (OPA will catch this)
+locals {
+  tags = {
+    Project     = var.project_name
+    Environment = var.environment
+    Owner       = var.owner
+    ManagedBy   = "Terraform"
+  }
 }
 
-# No encryption configured (tfsec will catch this)
-# No versioning (Checkov will catch this)
-# No public access block (tfsec will catch this)
-# No logging (Checkov will catch this)
+resource "aws_s3_bucket" "demo_bucket" {
+  bucket_prefix = "${var.project_name}-${var.environment}-"
+  tags          = local.tags
+}
 
-# -------------------------------------------------------------------
-# VPC (basic networking)
-# -------------------------------------------------------------------
+resource "aws_s3_bucket_public_access_block" "demo_bucket" {
+  bucket                  = aws_s3_bucket.demo_bucket.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "demo_bucket" {
+  bucket = aws_s3_bucket.demo_bucket.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_versioning" "demo_bucket" {
+  bucket = aws_s3_bucket.demo_bucket.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
 resource "aws_vpc" "demo_vpc" {
   cidr_block           = "10.0.0.0/16"
+  enable_dns_support   = true
   enable_dns_hostnames = true
-
-  # Missing flow logs (tfsec will catch this)
-  # Missing tags (OPA will catch this)
+  tags                 = local.tags
 }
 
-# -------------------------------------------------------------------
-# Security Group (INTENTIONALLY OVER-PERMISSIVE)
-# -------------------------------------------------------------------
+# No public ingress or unrestricted egress rules are declared.
 resource "aws_security_group" "demo_sg" {
-  name        = "demo-sg"
-  description = "Demo security group"
+  name_prefix = "demo-sg-"
+  description = "Isolated demo security group"
   vpc_id      = aws_vpc.demo_vpc.id
-
-  # Open to the world on port 22 (tfsec will scream)
-  ingress {
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+  tags        = local.tags
 }
