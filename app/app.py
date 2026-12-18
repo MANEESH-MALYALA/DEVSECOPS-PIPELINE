@@ -1,21 +1,9 @@
-"""Small HTTP health-check service for a CI/CD security demonstration."""
-import json
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-
-class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path not in ("/", "/health"):
-            self.send_error(404)
-            return
-        data = json.dumps({"status": "ok", "service": "devsecops-demo"}).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-
-if __name__ == "__main__":
-    with ThreadingHTTPServer(("0.0.0.0", 8080), Handler) as server:
-        server.serve_forever()
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN groupadd -r app && useradd --no-log-init -r -g app app
+COPY --chown=app:app app.py /app/app.py
+USER app
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+CMD ["python", "app.py"]
